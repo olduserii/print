@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct PrintPreviewCanvas: View {
     let previewImage: UIImage?

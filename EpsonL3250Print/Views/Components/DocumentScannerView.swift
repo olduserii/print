@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import VisionKit
 
 struct DocumentScannerView: UIViewControllerRepresentable {
@@ -17,7 +18,8 @@ struct DocumentScannerView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: VNDocumentCameraViewController, context: Context) {}
 
-    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate, @unchecked Sendable {
+    @MainActor
+    final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
         private let onScanComplete: @MainActor ([UIImage]) -> Void
         private let onCancel: @MainActor () -> Void
 
@@ -29,7 +31,7 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             self.onCancel = onCancel
         }
 
-        nonisolated func documentCameraViewController(
+        func documentCameraViewController(
             _ controller: VNDocumentCameraViewController,
             didFinishWith scan: VNDocumentCameraScan
         ) {
@@ -37,27 +39,18 @@ struct DocumentScannerView: UIViewControllerRepresentable {
             for idx in 0..<scan.pageCount {
                 images.append(scan.imageOfPage(at: idx))
             }
-            let callback = onScanComplete
-            Task { @MainActor in
-                callback(images)
-            }
+            onScanComplete(images)
         }
 
-        nonisolated func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-            let callback = onCancel
-            Task { @MainActor in
-                callback()
-            }
+        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+            onCancel()
         }
 
-        nonisolated func documentCameraViewController(
+        func documentCameraViewController(
             _ controller: VNDocumentCameraViewController,
             didFailWithError error: Error
         ) {
-            let callback = onCancel
-            Task { @MainActor in
-                callback()
-            }
+            onCancel()
         }
     }
 }

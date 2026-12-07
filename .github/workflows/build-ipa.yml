@@ -47,6 +47,7 @@ jobs:
 
       - name: Build Release .app (unsigned for AltStore / SideStore / Sideloadly / TrollStore)
         run: |
+          set -o pipefail
           xcodebuild \
             -project EpsonL3250Print.xcodeproj \
             -scheme EpsonL3250Print \
@@ -57,7 +58,11 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee xcodebuild.log || {
+              echo "=== COMPILER ERRORS ==="
+              grep -E "error:" xcodebuild.log || tail -n 60 xcodebuild.log
+              exit 65
+            }
 
       - name: Package Payload into .ipa
         run: |

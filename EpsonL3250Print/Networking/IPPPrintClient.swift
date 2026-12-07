@@ -1,10 +1,14 @@
 import Foundation
 import os
 
+private final class UploadTaskBox: @unchecked Sendable {
+    var task: URLSessionUploadTask?
+}
+
 /// Реализация клиента IPP/1.1 (RFC 8010/8011) поверх HTTP POST на порт 631 (`/ipp/print`)
 actor IPPPrintClient {
     private var requestCounter: UInt32 = 1
-    private var activeTask: URLSessionUploadTask?
+    private nonisolated let activeTaskLock = OSAllocatedUnfairLock(initialState: UploadTaskBox())
 
     private func nextRequestID() -> UInt32 {
         defer { requestCounter &+= 1 }
@@ -114,9 +118,11 @@ actor IPPPrintClient {
         }
     }
 
-    func cancelCurrentJob() {
-        activeTask?.cancel()
-        activeTask = nil
+    nonisolated func cancelCurrentJob() {
+        activeTaskLock.withLock { box in
+            box.task?.cancel()
+            box.task = nil
+        }
     }
 
     // MARK: - Upload execution
@@ -127,10 +133,12 @@ actor IPPPrintClient {
         bodyData: Data,
         printerIP: String
     ) async throws -> (Data, HTTPURLResponse) {
-        try await withTaskCancellationHandler {
+        let taskLock = activeTaskLock
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let finished = OSAllocatedUnfairLock(initialState: false)
                 let task = session.uploadTask(with: request, from: bodyData) { data, response, error in
+                    taskLock.withLock { $0.task = nil }
                     let shouldResume = finished.withLock { done -> Bool in
                         if done { return false }
                         done = true
@@ -148,11 +156,14 @@ actor IPPPrintClient {
                     }
                     continuation.resume(returning: (data ?? Data(), httpResponse))
                 }
-                self.activeTask = task
+                taskLock.withLock { $0.task = task }
                 task.resume()
             }
         } onCancel: {
-            Task { await self.cancelCurrentJob() }
+            taskLock.withLock { box in
+                box.task?.cancel()
+                box.task = nil
+            }
         }
     }
 

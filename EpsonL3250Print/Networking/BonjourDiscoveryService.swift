@@ -2,6 +2,11 @@ import Foundation
 import Network
 import os
 
+/// Потокобезопасная обёртка над `NWConnection` для строгого Swift 6 Concurrency
+struct SendableNWConnection: @unchecked Sendable {
+    let raw: NWConnection
+}
+
 /// Обнаружение сетевых принтеров по Bonjour / mDNS через Network.framework
 actor BonjourDiscoveryService {
     private static let serviceTypes: [String] = [
@@ -108,7 +113,7 @@ actor BonjourDiscoveryService {
         let endpoint = NWEndpoint.service(name: entry.name, type: entry.type, domain: entry.domain, interface: nil)
         let params = NWParameters.tcp
         params.requiredInterfaceType = .wifi
-        let connection = NWConnection(to: endpoint, using: params)
+        let connBox = SendableNWConnection(raw: NWConnection(to: endpoint, using: params))
 
         return await withCheckedContinuation { continuation in
             let resumed = OSAllocatedUnfairLock(initialState: false)
@@ -121,15 +126,15 @@ actor BonjourDiscoveryService {
                     return true
                 }
                 if shouldResume {
-                    connection.cancel()
+                    connBox.raw.cancel()
                     continuation.resume(returning: result)
                 }
             }
 
-            connection.stateUpdateHandler = { state in
+            connBox.raw.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    if let remote = connection.currentPath?.remoteEndpoint,
+                    if let remote = connBox.raw.currentPath?.remoteEndpoint,
                        case let .hostPort(host, port) = remote,
                        let ipv4 = Self.extractIPv4(from: host) {
                         let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
@@ -144,7 +149,7 @@ actor BonjourDiscoveryService {
                 }
             }
 
-            connection.start(queue: queue)
+            connBox.raw.start(queue: queue)
 
             queue.asyncAfter(deadline: .now() + timeout) {
                 finish(nil)

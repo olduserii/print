@@ -3,14 +3,6 @@ import SwiftUI
 struct PrintHistoryView: View {
     @Bindable var viewModel: AppViewModel
 
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.dateStyle = .short
-        f.timeStyle = .short
-        return f
-    }()
-
     var body: some View {
         NavigationStack {
             Group {
@@ -83,7 +75,7 @@ struct PrintHistoryView: View {
             Divider()
 
             HStack {
-                Text(Self.dateFormatter.string(from: record.timestamp))
+                Text(record.timestamp.formatted(date: .numeric, time: .shortened))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
 

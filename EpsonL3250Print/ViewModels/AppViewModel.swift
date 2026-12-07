@@ -296,8 +296,8 @@ final class AppViewModel {
         isRenderingPreview = true
 
         previewRenderTask = Task {
-            let rendered = await Task.detached(priority: .userInitiated) {
-                localRasterizer.renderPreviewSheet(
+            let renderedCG = await Task.detached(priority: .userInitiated) {
+                localRasterizer.renderPreviewSheetCGImage(
                     item: doc,
                     sheetIndex: targetIndex,
                     settings: currentSettings,
@@ -306,7 +306,7 @@ final class AppViewModel {
             }.value
 
             guard !Task.isCancelled else { return }
-            self.previewImage = rendered
+            self.previewImage = renderedCG.map { UIImage(cgImage: $0) }
             self.isRenderingPreview = false
         }
     }
@@ -373,10 +373,8 @@ final class AppViewModel {
 
     func cancelActivePrintJob() {
         activePrintTask?.cancel()
-        Task {
-            await ippClient.cancelCurrentJob()
-            await rawTCPClient.cancelCurrentJob()
-        }
+        ippClient.cancelCurrentJob()
+        rawTCPClient.cancelCurrentJob()
         jobPhase = .cancelled
     }
 

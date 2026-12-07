@@ -2,10 +2,14 @@ import Foundation
 import Network
 import os
 
+private final class RawTCPStateBox: @unchecked Sendable {
+    var connection: NWConnection?
+    var isCancelled: Bool = false
+}
+
 /// Резервный и прямой транспорт печати ESC/P-R поверх Raw TCP (порт 9100) через Network.framework
 actor RawTCPPrintClient {
-    private var activeConnection: NWConnection?
-    private var isCancelled = false
+    private nonisolated let stateLock = OSAllocatedUnfairLock(initialState: RawTCPStateBox())
 
     func sendRawStream(
         printerIP: String,
@@ -16,29 +20,35 @@ actor RawTCPPrintClient {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw PrinterNetworkError.invalidIPAddress
         }
-        isCancelled = false
 
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.connectionTimeout = 12
         let params = NWParameters(tls: nil, tcp: tcpOptions)
-        let connection = NWConnection(host: NWEndpoint.Host(printerIP), port: nwPort, using: params)
-        activeConnection = connection
+        let connBox = SendableNWConnection(raw: NWConnection(host: NWEndpoint.Host(printerIP), port: nwPort, using: params))
+
+        stateLock.withLock { box in
+            box.isCancelled = false
+            box.connection = connBox.raw
+        }
 
         defer {
-            connection.cancel()
-            if activeConnection === connection {
-                activeConnection = nil
+            connBox.raw.cancel()
+            stateLock.withLock { box in
+                if box.connection === connBox.raw {
+                    box.connection = nil
+                }
             }
         }
 
-        try await connect(connection: connection, printerIP: printerIP)
+        try await connect(connBox: connBox, printerIP: printerIP)
 
         let totalBytes = Int64(payload.count)
         let chunkSize = 32_768
         var offset = 0
 
         while offset < payload.count {
-            if isCancelled || Task.isCancelled {
+            let cancelled = stateLock.withLock { $0.isCancelled }
+            if cancelled || Task.isCancelled {
                 throw PrinterNetworkError.cancelled
             }
 
@@ -46,19 +56,21 @@ actor RawTCPPrintClient {
             let chunk = payload.subdata(in: offset..<end)
             let isFinal = (end == payload.count)
 
-            try await sendChunk(connection: connection, chunk: chunk, isComplete: isFinal)
+            try await sendChunk(connBox: connBox, chunk: chunk, isComplete: isFinal)
             offset = end
             onProgress(Int64(offset), totalBytes)
         }
     }
 
-    func cancelCurrentJob() {
-        isCancelled = true
-        activeConnection?.cancel()
-        activeConnection = nil
+    nonisolated func cancelCurrentJob() {
+        stateLock.withLock { box in
+            box.isCancelled = true
+            box.connection?.cancel()
+            box.connection = nil
+        }
     }
 
-    private func connect(connection: NWConnection, printerIP: String) async throws {
+    private func connect(connBox: SendableNWConnection, printerIP: String) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let finished = OSAllocatedUnfairLock(initialState: false)
             let queue = DispatchQueue(label: "com.epsonpanel.rawtcp.connect", qos: .userInitiated)
@@ -74,7 +86,7 @@ actor RawTCPPrintClient {
                 }
             }
 
-            connection.stateUpdateHandler = { state in
+            connBox.raw.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     resolve(.success(()))
@@ -97,7 +109,7 @@ actor RawTCPPrintClient {
                 }
             }
 
-            connection.start(queue: queue)
+            connBox.raw.start(queue: queue)
 
             queue.asyncAfter(deadline: .now() + 12) {
                 resolve(.failure(PrinterNetworkError.differentSubnetOrTimeout(printerIP)))
@@ -105,9 +117,9 @@ actor RawTCPPrintClient {
         }
     }
 
-    private func sendChunk(connection: NWConnection, chunk: Data, isComplete: Bool) async throws {
+    private func sendChunk(connBox: SendableNWConnection, chunk: Data, isComplete: Bool) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(
+            connBox.raw.send(
                 content: chunk,
                 contentContext: isComplete ? .finalMessage : .defaultMessage,
                 isComplete: true,

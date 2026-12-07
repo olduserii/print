@@ -25,6 +25,20 @@ struct DocumentRasterizer: Sendable {
         return max(1, Int(ceil(Double(selectedIndices.count) / Double(perSheet))))
     }
 
+    func renderPreviewSheetCGImage(
+        item: PrintDocumentItem,
+        sheetIndex: Int,
+        settings: PrintSettings,
+        maxDimension: CGFloat = 1100
+    ) -> CGImage? {
+        renderPreviewSheet(
+            item: item,
+            sheetIndex: sheetIndex,
+            settings: settings,
+            maxDimension: maxDimension
+        )?.cgImage
+    }
+
     func renderPreviewSheet(
         item: PrintDocumentItem,
         sheetIndex: Int,

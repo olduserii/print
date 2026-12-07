@@ -92,7 +92,7 @@ actor PrinterConnectivityService {
     func tcpPing(host: String, port: UInt16, timeout: TimeInterval = 1.5) async -> Int? {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return nil }
         let start = Date()
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        let connBox = SendableNWConnection(raw: NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp))
 
         return await withCheckedContinuation { continuation in
             let finished = OSAllocatedUnfairLock(initialState: false)
@@ -105,12 +105,12 @@ actor PrinterConnectivityService {
                     return true
                 }
                 if shouldResume {
-                    connection.cancel()
+                    connBox.raw.cancel()
                     continuation.resume(returning: ms)
                 }
             }
 
-            connection.stateUpdateHandler = { state in
+            connBox.raw.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
@@ -122,7 +122,7 @@ actor PrinterConnectivityService {
                 }
             }
 
-            connection.start(queue: queue)
+            connBox.raw.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) {
                 complete(nil)
             }
