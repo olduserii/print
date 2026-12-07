@@ -6,11 +6,26 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner pool (macos-15 обычно стартует без очереди)"
+        required: false
+        default: "macos-15"
+        type: choice
+        options:
+          - macos-15
+          - macos-15-intel
+          - macos-latest
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-unsigned-ipa:
     name: Build Unsigned iOS IPA
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -22,6 +37,9 @@ jobs:
           swift --version
 
       - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install xcodegen
 
       - name: Generate Xcode project

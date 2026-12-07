@@ -2,8 +2,8 @@ import SwiftUI
 import VisionKit
 
 struct DocumentScannerView: UIViewControllerRepresentable {
-    let onScanComplete: ([UIImage]) -> Void
-    let onCancel: () -> Void
+    let onScanComplete: @MainActor ([UIImage]) -> Void
+    let onCancel: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onScanComplete: onScanComplete, onCancel: onCancel)
@@ -17,30 +17,47 @@ struct DocumentScannerView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: VNDocumentCameraViewController, context: Context) {}
 
-    @MainActor
-    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
-        let onScanComplete: ([UIImage]) -> Void
-        let onCancel: () -> Void
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate, @unchecked Sendable {
+        private let onScanComplete: @MainActor ([UIImage]) -> Void
+        private let onCancel: @MainActor () -> Void
 
-        init(onScanComplete: @escaping ([UIImage]) -> Void, onCancel: @escaping () -> Void) {
+        init(
+            onScanComplete: @escaping @MainActor ([UIImage]) -> Void,
+            onCancel: @escaping @MainActor () -> Void
+        ) {
             self.onScanComplete = onScanComplete
             self.onCancel = onCancel
         }
 
-        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+        nonisolated func documentCameraViewController(
+            _ controller: VNDocumentCameraViewController,
+            didFinishWith scan: VNDocumentCameraScan
+        ) {
             var images: [UIImage] = []
             for idx in 0..<scan.pageCount {
                 images.append(scan.imageOfPage(at: idx))
             }
-            onScanComplete(images)
+            let callback = onScanComplete
+            Task { @MainActor in
+                callback(images)
+            }
         }
 
-        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-            onCancel()
+        nonisolated func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+            let callback = onCancel
+            Task { @MainActor in
+                callback()
+            }
         }
 
-        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
-            onCancel()
+        nonisolated func documentCameraViewController(
+            _ controller: VNDocumentCameraViewController,
+            didFailWithError error: Error
+        ) {
+            let callback = onCancel
+            Task { @MainActor in
+                callback()
+            }
         }
     }
 }
