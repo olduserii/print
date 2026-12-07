@@ -1,8 +1,16 @@
-node_modules/
+# Build & Xcode artifacts
 build/
-dist/
-coverage/
+Payload/
+*.ipa
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
 .DS_Store
 *.log
+
+# Template leftovers
+node_modules/
+dist/
+coverage/
 .env*
 !.env.example

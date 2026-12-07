@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "Epson L3250 Print",
+  "description": "Нативное iOS-приложение (Swift 6 / SwiftUI) для прямой Wi-Fi печати на Epson EcoTank L3250 по протоколам ESC/P-R, IPP, Raw TCP и Epson ENPC с автоматической сборкой .ipa в GitHub Actions.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,0 +1,127 @@
+name: Build EpsonL3250Print IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode & Swift versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build Release .app (unsigned for AltStore / SideStore / Sideloadly / TrollStore)
+        run: |
+          xcodebuild \
+            -project EpsonL3250Print.xcodeproj \
+            -scheme EpsonL3250Print \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package Payload into .ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/EpsonL3250Print.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Built .app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload EpsonL3250Print.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/EpsonL3250Print.app
+          zip -qr EpsonL3250Print.ipa Payload
+          ls -lh EpsonL3250Print.ipa
+
+      - name: Upload EpsonL3250Print.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EpsonL3250Print-IPA
+          path: EpsonL3250Print.ipa
+          retention-days: 30
+
+  # ============================================================================
+  # ОПЦИОНАЛЬНО: Подписанная сборка (если добавите сертификат .p12 и профиль
+  # .mobileprovision в Settings -> Secrets and variables -> Actions)
+  # Необходимые секреты:
+  #   - BUILD_CERTIFICATE_BASE64       (base64 от файла .p12)
+  #   - P12_PASSWORD                   (пароль от .p12)
+  #   - BUILD_PROVISION_PROFILE_BASE64 (base64 от .mobileprovision)
+  #   - KEYCHAIN_PASSWORD              (любой временный пароль)
+  #   - APPLE_TEAM_ID                  (ваш 10-значный Team ID)
+  # ============================================================================
+  # build-signed-ipa:
+  #   name: Build Signed iOS IPA
+  #   runs-on: macos-latest
+  #   if: github.event_name == 'workflow_dispatch'
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: brew install xcodegen && xcodegen generate --spec project.yml
+  #     - name: Install Apple Certificate & Provisioning Profile
+  #       env:
+  #         BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+  #         P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+  #         BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+  #         KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+  #       run: |
+  #         CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+  #         PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+  #         KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+  #         echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
+  #         echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o "$PP_PATH"
+  #         security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+  #         security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+  #         security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+  #         security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+  #         security list-keychain -d user -s "$KEYCHAIN_PATH"
+  #         mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+  #         cp "$PP_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/
+  #     - name: Archive & Export Signed IPA
+  #       env:
+  #         APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+  #       run: |
+  #         xcodebuild archive \
+  #           -project EpsonL3250Print.xcodeproj \
+  #           -scheme EpsonL3250Print \
+  #           -configuration Release \
+  #           -destination 'generic/platform=iOS' \
+  #           -archivePath build/EpsonL3250Print.xcarchive \
+  #           DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+  #         cat <<EOF > ExportOptions.plist
+  #         <?xml version="1.0" encoding="UTF-8"?>
+  #         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+  #         <plist version="1.0"><dict>
+  #           <key>method</key><string>ad-hoc</string>
+  #           <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+  #           <key>signingStyle</key><string>automatic</string>
+  #         </dict></plist>
+  #         EOF
+  #         xcodebuild -exportArchive \
+  #           -archivePath build/EpsonL3250Print.xcarchive \
+  #           -exportPath build/export \
+  #           -exportOptionsPlist ExportOptions.plist
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: EpsonL3250Print-Signed-IPA
+  #         path: build/export/*.ipa
